@@ -134,3 +134,4 @@ Without `CYBERSENTINEL_SHARE=1` the dashboard only answers on this computer.
 ## Copyright
 
 © 2027 Bharat Yadav. All rights reserved. See [LICENSE](LICENSE). The open-source packages it uses belong to their own authors.
+# cybersecurity
