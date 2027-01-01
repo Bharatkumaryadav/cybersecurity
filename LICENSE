@@ -1,0 +1,9 @@
+CyberSentinel
+Copyright (c) 2027 Bharat Yadav. All rights reserved.
+
+This project's own code, design and text may not be copied, changed, sold or
+shared without written permission from Bharat Yadav.
+
+CyberSentinel uses open-source packages (listed in backend/requirements.txt and
+frontend/package.json). They belong to their own authors and stay under their
+own licenses.

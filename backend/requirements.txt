@@ -1,0 +1,31 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pymongo>=4.10
+python-dotenv>=1.0
+certifi
+scikit-learn>=1.5
+numpy>=2.0
+joblib>=1.4
+psutil>=6.0
+# tests
+pytest>=8.0
+httpx>=0.27
+mongomock>=4.3
+# code checker: one real parser per language
+pyflakes>=3.2
+tree-sitter>=0.24
+tree-sitter-python
+tree-sitter-javascript
+tree-sitter-typescript
+tree-sitter-java
+tree-sitter-c
+tree-sitter-cpp
+tree-sitter-c-sharp
+tree-sitter-php
+tree-sitter-html
+tree-sitter-css
+tree-sitter-bash
+tree-sitter-json
+tree-sitter-go
+tree-sitter-ruby
+tree-sitter-rust
