@@ -182,3 +182,29 @@ def test_vercel_gets_the_same_packages():
     here = {name(l) for l in (root / "backend/requirements.txt").read_text().splitlines() if l.strip() and not l.startswith("#")}
     there = {name(d) for d in tomllib.loads((root / "pyproject.toml").read_text())["project"]["dependencies"]}
     assert here - there == {"pytest", "httpx", "mongomock"} and not there - here
+
+
+def test_startup_problem_is_explained_and_heals(monkeypatch):
+    """Keep last: it starts the app a second time."""
+    good = app.state.db
+    app.state.db = None
+    try:
+        with TestClient(app) as c:
+            page = c.get("/")
+            assert page.status_code == 503 and "set MONGODB_URI in Vercel" in page.text
+            assert "MONGODB_URI" in c.get("/api/auth/state").json()["detail"]
+            with pytest.raises(WebSocketDisconnect):
+                with c.websocket_connect("/ws") as ws:
+                    ws.receive_text()
+            app.state.db, app.state.tried = good, -60  # fixed: the next visit works, without a restart
+            assert c.get("/api/auth/state").status_code == 200
+    finally:
+        app.state.db = good
+
+
+def test_connection_advice_is_specific_and_safe():
+    from pymongo.errors import InvalidURI, OperationFailure, ServerSelectionTimeoutError
+    from app.db import advice
+    secret = "mongodb://me:hunter2@host"
+    says = [advice(k(secret)) for k in (InvalidURI, OperationFailure, ServerSelectionTimeoutError)]
+    assert "not written correctly" in says[0] and "password" in says[1] and "0.0.0.0/0" in says[2] and "hunter2" not in "".join(says)

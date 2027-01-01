@@ -122,20 +122,44 @@ class SideServer(uvicorn.Server):
         yield
 
 
-@asynccontextmanager
-async def lifespan(app):
+def set_up(app):
     app.state.db = getattr(app.state, "db", None) or DB()
     app.state.pipeline = Pipeline(app.state.db, Detector())
     app.state.phishing = PhishingDetector()
-    app.state.sockets, app.state.loop = {}, asyncio.get_running_loop()
-    app.state.cloud = None
+    app.state.sockets, app.state.cloud = {}, None
     if CLOUD:  # nothing here to watch: computers report in with the agent
         auth.tries = SharedTries(app.state.db)
         app.state.cloud = Cloud(app.state.db, app.state.pipeline, app.state.sockets)
-        todo = [app.state.cloud.run(lambda m: deliver(app, m), lambda email: disconnect(app, email))]
-    else:
-        todo = background_jobs(app) if getattr(app.state, "watch", True) else []
-    jobs = [asyncio.create_task(j) for j in todo]
+
+
+async def start_in_cloud(app):
+    """A crash would only show Vercel's own error page, so the app starts anyway, says what is
+    wrong, and tries again by itself once the problem may be solved."""
+    async with app.state.starting:
+        if app.state.problem is None or time.monotonic() - app.state.tried < 10:
+            return
+        try:
+            await asyncio.to_thread(set_up, app)
+            app.state.problem = None
+            app.state.updates = asyncio.create_task(app.state.cloud.run(lambda m: deliver(app, m), lambda email: disconnect(app, email)))
+        except (SystemExit, Exception) as e:  # only our own messages are safe to show in full
+            app.state.problem = str(e).strip() if isinstance(e, SystemExit) else f"Starting failed ({type(e).__name__}). Look at the Logs page in Vercel."
+            print(f"Could not start: {app.state.problem}")
+        app.state.tried = time.monotonic()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.loop = asyncio.get_running_loop()
+    if CLOUD:
+        app.state.starting, app.state.problem, app.state.tried, app.state.updates = asyncio.Lock(), "Starting", -60, None
+        await start_in_cloud(app)
+        yield
+        if app.state.updates:
+            app.state.updates.cancel()
+        return
+    set_up(app)
+    jobs = [asyncio.create_task(j) for j in (background_jobs(app) if getattr(app.state, "watch", True) else [])]
     side = []
     if LAN:
         cert, key = devices.certificate()
@@ -170,8 +194,16 @@ async def database_down(request, exc):
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if CLOUD and request.url.path.startswith(("/api/", "/agent/")):
-        await asyncio.to_thread(catch_up, request.app.state.cloud)
+    called = request.url.path.startswith(("/api/", "/agent/"))
+    if CLOUD and app.state.problem:
+        await start_in_cloud(app)
+    if CLOUD and app.state.problem:
+        r = (JSONResponse({"detail": app.state.problem}, 503) if called else
+             PlainTextResponse(f"CyberSentinel is not ready yet.\n\n{app.state.problem}", 503))
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    if CLOUD and called:
+        await asyncio.to_thread(catch_up, app.state.cloud)
     r = await call_next(request)
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["X-Frame-Options"] = "DENY"
@@ -676,6 +708,8 @@ def delete_demo(user=Depends(admin_only), db=Depends(get_db)):
 # ---------- live feed ----------
 @app.websocket("/ws")
 async def feed(ws: WebSocket):
+    if CLOUD and app.state.problem:
+        return await ws.close(1013)
     origin = ws.headers.get("origin")
     hosts = {urlparse("//" + ws.headers.get(h, "")).hostname for h in (("host", "x-forwarded-host") if CLOUD else ("host",))} - {None}
     if origin and urlparse(origin).hostname not in hosts:

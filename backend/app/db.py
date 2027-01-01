@@ -7,9 +7,9 @@ from datetime import datetime, timedelta, timezone
 
 import certifi
 from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
-from pymongo.errors import PyMongoError
+from pymongo.errors import ConfigurationError, InvalidURI, OperationFailure, PyMongoError
 
-from .config import DEFAULT_THRESHOLD, MONGODB_DB, MONGODB_URI
+from .config import CLOUD, DEFAULT_THRESHOLD, MONGODB_DB, MONGODB_URI
 
 DEFAULTS = {"threshold": DEFAULT_THRESHOLD, "simulate": False, "auto_report": True}
 
@@ -18,11 +18,24 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+PLACE = "in Vercel under Settings > Environment Variables, then redeploy" if CLOUD else "in the .env file in the project folder"
+
+
+def advice(e: Exception) -> str:
+    """What to do about a failed connection, without repeating the address."""
+    if isinstance(e, (InvalidURI, ConfigurationError)):
+        return f"The address is not written correctly, or its cluster does not exist. Copy it again {PLACE}."
+    if isinstance(e, OperationFailure):
+        return f"The database refused the username or password. Check MONGODB_URI {PLACE}."
+    return ("The database did not answer. In Atlas, open Network Access and allow " + ("0.0.0.0/0." if CLOUD else "your IP address.")
+            + " Also check that the cluster is not paused.")
+
+
 def connect():
     if not MONGODB_URI:
-        raise SystemExit("\nNo database yet: open the .env file in the project folder and set MONGODB_URI.\n")
+        raise SystemExit(f"\nNo database yet: set MONGODB_URI {PLACE}.\n")
     if re.search(r"://[^@]*[<>]", MONGODB_URI):
-        raise SystemExit("\nMONGODB_URI in .env still has <db_password> in it. Replace it, including the < and >, "
+        raise SystemExit("\nMONGODB_URI still has <db_password> in it. Replace it, including the < and >, "
                          "with the password of your Atlas database user.\n")
     if not ssl.create_default_context().cert_store_stats()["x509_ca"]:
         # Python from python.org starts without any trusted certificates, so Atlas could not be verified.
@@ -33,8 +46,7 @@ def connect():
         return client[MONGODB_DB]
     except PyMongoError as e:
         # The error text can repeat the address, so name the kind of problem and not the details.
-        raise SystemExit(f"\nCould not connect to MongoDB ({type(e).__name__}). Check MONGODB_URI in .env: the username, "
-                         "password and cluster name. On Atlas, also allow your IP address under Network Access.\n") from None
+        raise SystemExit(f"\nCould not connect to MongoDB ({type(e).__name__}). {advice(e)}\n") from None
 
 
 class DB:
