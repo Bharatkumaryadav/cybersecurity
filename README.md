@@ -58,15 +58,7 @@ Vercel cannot see your computer's traffic. Add each computer on the Computers pa
 
 Tests for this mode: `cd backend && VERCEL=1 .venv/bin/python -m pytest tests/test_cloud.py`
 
-## Forgotten passwords
 
-With an email account in `.env`, people get an 8-digit code by email. For Gmail:
-
-1. Turn on 2-Step Verification in your Google account, then create an app password at https://myaccount.google.com/apppasswords
-2. In `.env`, set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` to your address and `SMTP_PASSWORD` to the app password.
-3. Restart, then use **Send me a test email** on the Admin page.
-
-Without it, requests go to the admin, who can hand out a temporary password.
 
 ## Features
 
